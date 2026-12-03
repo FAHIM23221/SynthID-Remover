@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SynthID Remover — লোকাল ব্রাউজার টুল</title>
+<meta name="description" content="নিজের বানানো ছবি থেকে AI metadata/C2PA মুছুন এবং অদৃশ্য SynthID সিগন্যাল দুর্বল করার পরীক্ষামূলক টুল। সব কাজ ব্রাউজারেই হয়, ছবি সার্ভারে যায় না।">
+<style>
+  :root{
+    --bg:#0b0f1a; --card:#121a2e; --card2:#182238; --border:#263355;
+    --text:#eef2ff; --muted:#9fb0d8; --accent:#7c5cff; --accent2:#2ea6ff;
+    --ok:#2fbf71; --warn:#f5a623; --bad:#ff5c7a; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1000px 500px at 80% -10%,#1d2a52 0%,var(--bg) 55%);color:var(--text);
+    font-family:"Noto Sans Bengali","Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55}
+  .wrap{max-width:980px;margin:0 auto;padding:22px 16px 60px}
+  header{text-align:center;padding:18px 0 8px}
+  h1{font-size:clamp(26px,5vw,40px);margin:0 0 6px;letter-spacing:.3px}
+  h1 .grad{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:var(--muted);max-width:640px;margin:0 auto;font-size:15px}
+  .badge{display:inline-block;margin-top:12px;padding:5px 12px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--muted);font-size:13px}
+  .badge b{color:var(--ok);font-weight:600}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;margin-top:18px}
+  .card h2{margin:0 0 12px;font-size:18px}
+  #drop{border:2px dashed var(--border);border-radius:var(--radius);padding:34px 16px;text-align:center;cursor:pointer;transition:.2s;background:var(--card2)}
+  #drop:hover,#drop.over{border-color:var(--accent2);background:#1b2a4d}
+  #drop .big{font-size:19px;font-weight:600}
+  #drop .small{color:var(--muted);font-size:13.5px;margin-top:6px}
+  .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .mode{border:1px solid var(--border);border-radius:12px;padding:14px;cursor:pointer;background:var(--card2)}
+  .mode.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(124,92,255,.35)}
+  .mode h3{margin:0 0 6px;font-size:16px}
+  .mode p{margin:0;color:var(--muted);font-size:13.5px}
+  .tag{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:999px;margin-bottom:8px;font-weight:600}
+  .tag.ok{background:rgba(47,191,113,.15);color:var(--ok);border:1px solid rgba(47,191,113,.4)}
+  .tag.warn{background:rgba(245,166,35,.12);color:var(--warn);border:1px solid rgba(245,166,35,.4)}
+  .row{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
+  .field{flex:1 1 200px}
+  .field label{display:block;font-size:13.5px;color:var(--muted);margin-bottom:6px}
+  select,input[type=range]{width:100%}
+  select{background:var(--card2);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:9px}
+  input[type=range]{accent-color:var(--accent)}
+  .check{display:flex;gap:9px;align-items:flex-start;margin-top:14px;font-size:14px}
+  .check input{margin-top:3px;width:17px;height:17px;accent-color:var(--accent)}
+  .check span small{display:block;color:var(--muted);font-size:12.5px}
+  .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+  button{border:0;border-radius:10px;padding:12px 20px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
+  .primary{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#fff}
+  .primary:disabled{opacity:.45;cursor:not-allowed}
+  .ghost{background:var(--card2);color:var(--text);border:1px solid var(--border)}
+  #status{margin-top:14px;color:var(--muted);font-size:14px;min-height:22px}
+  .result{border:1px solid var(--border);border-radius:12px;padding:14px;margin-top:14px;background:var(--card2)}
+  .result h3{margin:0 0 4px;font-size:15.5px;word-break:break-all}
+  .compare{position:relative;max-width:560px;margin:12px auto;border-radius:10px;overflow:hidden;background:#000}
+  .compare img{display:block;width:100%;height:auto}
+  .compare .after{position:absolute;inset:0;overflow:hidden}
+  .compare .after img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .compare .lbl{position:absolute;top:8px;padding:2px 9px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;z-index:3}
+  .compare .lbl.l{left:8px}.compare .lbl.r{right:8px}
+  .compare input[type=range]{position:absolute;left:0;right:0;bottom:8px;width:calc(100% - 20px);margin:0 10px;z-index:4}
+  table.stats{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
+  table.stats td{padding:6px 8px;border-top:1px solid var(--border);vertical-align:top}
+  table.stats td:first-child{color:var(--muted);width:34%}
+  .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border);margin:1px 2px}
+  .pill.bad{color:var(--bad);border-color:rgba(255,92,122,.45)}
+  .pill.ok{color:var(--ok);border-color:rgba(47,191,113,.45)}
+  .err{color:var(--bad);font-size:14px;margin-top:8px}
+  .honesty p{color:var(--muted);font-size:14px;margin:8px 0}
+  .honesty b{color:var(--text)}
+  footer{text-align:center;color:var(--muted);font-size:12.5px;margin-top:26px}
+  @media (max-width:560px){.compare{max-width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SynthID <span class="grad">Remover</span></h1>
+    <p class="sub">নিজের বানানো ছবি থেকে AI metadata / C2PA মুছুন, আর অদৃশ্য SynthID সিগন্যাল দুর্বল করার পরীক্ষা করুন।</p>
+    <span class="badge">🔒 <b>১০০% লোকাল</b> — ছবি এই ব্রাউজার ছেড়ে কোথাও যায় না, কোনো সার্ভার নেই</span>
+  </header>
+
+  <section class="card">
+    <h2>১) ছবি বেছে নিন</h2>
+    <div id="drop" role="button" tabindex="0" aria-label="ছবি বেছে নিন">
+      <div class="big">ছবি এখানে টেনে ছাড়ুন, অথবা ক্লিক করুন</div>
+      <div class="small">JPG, PNG, WebP — একসাথে অনেকগুলোও চলবে</div>
+    </div>
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+    <div id="queueInfo" style="color:var(--muted);font-size:13.5px;margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>২) মোড বেছে নিন</h2>
+    <div class="modes">
+      <div class="mode" data-mode="clean">
+        <span class="tag ok">নিশ্চিত কাজ করে</span>
+        <h3>Clean — শুধু Metadata</h3>
+        <p>EXIF, XMP ও C2PA Content Credentials মুছে ফেলে। ছবির পিক্সেল একদম অপরিবর্তিত থাকে। অদৃশ্য SynthID এতে যায় না।</p>
+      </div>
+      <div class="mode sel" data-mode="light">
+        <span class="tag warn">পরীক্ষামূলক</span>
+        <h3>Light — হালকা Disruption</h3>
+        <p>Metadata মোছার পাশাপাশি হালকা resample + recompress করে পিক্সেল-গ্রিডের সিগন্যাল নাড়িয়ে দেয়। Quality প্রায় অটুট থাকে।</p>
+      </div>
+      <div class="mode" data-mode="deep">
+        <span class="tag warn">পরীক্ষামূলক</span>
+        <h3>Deep — Frequency Disruption</h3>
+        <p>8×8 DCT ব্লকের মাঝারি ফ্রিকোয়েন্সিতে সীমিত perturbation + হালকা noise। সিগন্যাল সবচেয়ে বেশি নাড়ায়, quality-তে সামান্য ছাপ পড়তে পারে।</p>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="format">আউটপুট ফরম্যাট</label>
+        <select id="format">
+          <option value="image/jpeg">JPG</option>
+          <option value="image/png">PNG</option>
+          <option value="image/webp">WebP</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="quality">Quality: <span id="qVal">90</span></label>
+        <input type="range" id="quality" min="50" max="100" value="90">
+      </div>
+      <div class="field">
+        <label for="strength">Deep শক্তি: <span id="sVal">5</span></label>
+        <input type="range" id="strength" min="1" max="10" value="5">
+      </div>
+    </div>
+
+    <label class="check">
+      <input type="checkbox" id="sparkle">
+      <span>Gemini sparkle (নিচের ডান কোণের দৃশ্যমান লোগো) মোছার চেষ্টা
+        <small>পাশের অংশ দিয়ে কোণটা ঢেকে দেয়। জটিল ব্যাকগ্রাউন্ডে ছাপ থেকে যেতে পারে — ফলাফল দেখে নিন।</small>
+      </span>
+    </label>
+
+    <div class="btns">
+      <button class="primary" id="run" disabled>প্রসেস করুন</button>
+      <button class="ghost" id="downloadAll" disabled>সব ডাউনলোড</button>
+      <button class="ghost" id="clear">মুছে ফেলুন</button>
+    </div>
+    <div id="status"></div>
+  </section>
+
+  <section class="card" id="resultsCard" hidden>
+    <h2>৩) ফলাফল</h2>
+    <div id="results"></div>
+  </section>
+
+  <section class="card honesty">
+    <h2>সত্যি কথাটা জেনে নিন</h2>
+    <p><b>Metadata / C2PA মোছা নিশ্চিত।</b> ফাইলটা পিক্সেল থেকে নতুন করে বানানো হয়, তাই EXIF/XMP/C2PA থাকে না — উপরের রিপোর্টেই যাচাই দেখতে পাবেন।</p>
+    <p><b>অদৃশ্য SynthID মোছার গ্যারান্টি নেই।</b> ওটা metadata নয়, পিক্সেলের ভিতরে লুকানো সিগন্যাল — crop, filter, compression সহ্য করার জন্যই বানানো। Light/Deep মোড সেটা দুর্বল করার পরীক্ষামূলক চেষ্টা মাত্র। প্রতিটা ফাইল Google-এর অফিসিয়াল SynthID Detector-এ নিজে যাচাই করে নিন।</p>
+    <p><b>দৃশ্যমান sparkle</b> মোছা ব্যাকগ্রাউন্ডের উপর নির্ভর করে; মসৃণ ব্যাকগ্রাউন্ডে ভালো, জটিল ছবিতে ছাপ থাকতে পারে।</p>
+    <p>এই টুল নিজের বানানো / নিজের মালিকানার কনটেন্টের জন্য। কিছু দেশে ও প্ল্যাটফর্মে AI লেবেল সরানোতে বিধিনিষেধ আছে — প্রযোজ্য নিয়ম দেখে নিন। AI কনটেন্টকে মানুষের তৈরি বলে চালানোর জন্য ব্যবহার করবেন না।</p>
+  </section>
+
+  <footer>SynthID Remover v1 (ওয়েব) • সব প্রসেসিং আপনার ডিভাইসেই হয় • অফলাইনেও চলে</footer>
+</div>
+
+<script>
+"use strict";
+//PURE-BEGIN
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+const MARKERS=["c2pa","jumbf","cabx","app11","synthid","made with google ai","made with ai","digitalsourcetype","trainedalgorithmicmedia","contentcredentials"];
+function scanMarkersBytes(bytes){
+  let s="";const CH=32768;
+  for(let i=0;i<bytes.length;i+=CH){s+=String.fromCharCode.apply(null,bytes.subarray(i,Math.min(bytes.length,i+CH)));}
+  const low=s.toLowerCase();const found=[];
+  for(const m of MARKERS){if(low.indexOf(m)!==-1)found.push(m);}
+  return found;
+}
+function pngChunks(bytes){
+  const out=[];if(bytes.length<8)return out;
+  const sig=[137,80,78,71,13,10,26,10];
+  for(let i=0;i<8;i++)if(bytes[i]!==sig[i])return out;
+  let off=8;
+  while(off+8<=bytes.length){
+    const len=(bytes[off]<<24)|(bytes[off+1]<<16)|(bytes[off+2]<<8)|bytes[off+3];
+    out.push(String.fromCharCode(bytes[off+4],bytes[off+5],bytes[off+6],bytes[off+7]));
+    off+=12+len;if(len<0)break;
+  }
+  return out;
+}
+function jpegSegments(bytes){
+  const out=[];if(bytes.length<4||bytes[0]!==0xFF||bytes[1]!==0xD8)return out;
+  let off=2;
+  while(off+4<=bytes.length){
+    if(bytes[off]!==0xFF)break;
+    const marker=bytes[off+1];
+    if(marker===0xDA)break;
+    const len=(bytes[off+2]<<8)|bytes[off+3];
+    if(marker>=0xE0&&marker<=0xEF)out.push("APP"+(marker-0xE0));
+    else if(marker===0xFE)out.push("COM");
+    off+=2+len;if(len<2)break;
+  }
+  return out;
+}
+const DCT_A=[];
+for(let u=0;u<8;u++){DCT_A.push([]);const cu=u===0?Math.SQRT1_2:1;
+  for(let x=0;x<8;x++){DCT_A[u].push(Math.sqrt(2/8)*cu*Math.cos((2*x+1)*u*Math.PI/16));}}
+function dctForward(f){ // f: 64-array -> F = A f A^T
+  const tmp=new Float64Array(64),F=new Float64Array(64);
+  for(let u=0;u<8;u++)for(let y=0;y<8;y++){let s=0;for(let x=0;x<8;x++)s+=DCT_A[u][x]*f[x*8+y];tmp[u*8+y]=s;}
+  for(let u=0;u<8;u++)for(let v=0;v<8;v++){let s=0;for(let y=0;y<8;y++)s+=tmp[u*8+y]*DCT_A[v][y];F[u*8+v]=s;}
+  return F;
+}
+function dctInverse(F){ // f = A^T F A
+  const tmp=new Float64Array(64),f=new Float64Array(64);
+  for(let x=0;x<8;x++)for(let v=0;v<8;v++){let s=0;for(let u=0;u<8;u++)s+=DCT_A[u][x]*F[u*8+v];tmp[x*8+v]=s;}
+  for(let x=0;x<8;x++)for(let y=0;y<8;y++){let s=0;for(let v=0;v<8;v++)s+=tmp[x*8+v]*DCT_A[v][y];f[x*8+y]=s;}
+  return f;
+}
+async function disruptPixels(data,w,h,strength,seed,onProgress){
+  const rng=mulberry32(seed);const sn=strength/5;
+  const block=new Float64Array(64);
+  const rows=Math.ceil(h/8);
+  for(let by=0;by<rows;by++){
+    for(let bx=0;bx<Math.ceil(w/8);bx++){
+      for(let c=0;c<3;c++){
+        for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+          const px=Math.min(w-1,bx*8+x),py=Math.min(h-1,by*8+y);
+          block[y*8+x]=data[(py*w+px)*4+c];
+        }
+        const F=dctForward(block);
+        for(let u=0;u<8;u++)for(let v=0;v<8;v++){
+          const s=u+v;if(s<2||s>7)continue;
+          let factor=1+(rng()*2-1)*0.5*sn;
+          if(rng()<0.10)factor-=0.3*sn;
+          F[u*8+v]=F[u*8+v]*factor+(rng()*2-1)*3*sn*(s<=4?1:0.5);
+        }
+        const back=dctInverse(F);
+        for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+          const px=bx*8+x,py=by*8+y;if(px>=w||py>=h)continue;
+          const i=(py*w+px)*4+c;
+          const noise=(rng()+rng()+rng()-1.5)*1.6*sn;
+          data[i]=Math.max(0,Math.min(255,back[y*8+x]+noise));
+        }
+      }
+    }
+    if(onProgress&&by%16===0){onProgress(by/rows);await new Promise(r=>setTimeout(r,0));}
+  }
+  return data;
+}
+function psnrData(a,b){
+  let mse=0;const n=a.length;
+  for(let i=0;i<n;i+=4){for(let c=0;c<3;c++){const d=a[i+c]-b[i+c];mse+=d*d;}}
+  mse/= (n/4)*3;
+  if(mse===0)return Infinity;
+  return 20*Math.log10(255/Math.sqrt(mse));
+}
+function fmtBytes(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(2)+" MB";}
+//PURE-END
+
+const $=id=>document.getElementById(id);
+let queue=[]; // {file, url}
+let results=[]; // {name, blob, url}
+let mode="light";
+
+document.querySelectorAll(".mode").forEach(el=>{
+  el.addEventListener("click",()=>{
+    document.querySelectorAll(".mode").forEach(m=>m.classList.remove("sel"));
+    el.classList.add("sel");mode=el.dataset.mode;
+  });
+});
+$("quality").addEventListener("input",e=>$("qVal").textContent=e.target.value);
+$("strength").addEventListener("input",e=>$("sVal").textContent=e.target.value);
+
+const drop=$("drop"),fileInput=$("file");
+drop.addEventListener("click",()=>fileInput.click());
+drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();fileInput.click();}});
+["dragover","dragenter"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop",e=>addFiles(e.dataTransfer.files));
+fileInput.addEventListener("change",e=>{addFiles(e.target.files);fileInput.value="";});
+
+function addFiles(files){
+  const ok=["image/jpeg","image/png","image/webp"];
+  let skipped=0;
+  for(const f of files){
+    if(!ok.includes(f.type)){skipped++;continue;}
+    queue.push({file:f,url:URL.createObjectURL(f)});
+  }
+  $("queueInfo").textContent=queue.length?("বেছে নেওয়া ছবি: "+queue.length+"টি"+(skipped?(" • বাদ গেছে (অসমর্থিত ফরম্যাট): "+skipped):"")):"";
+  $("run").disabled=queue.length===0;
+}
+
+$("clear").addEventListener("click",()=>{
+  queue.forEach(q=>URL.revokeObjectURL(q.url));
+  results.forEach(r=>URL.revokeObjectURL(r.url));
+  queue=[];results=[];
+  $("results").innerHTML="";$("resultsCard").hidden=true;
+  $("queueInfo").textContent="";$("status").textContent="";
+  $("run").disabled=true;$("downloadAll").disabled=true;
+});
+
+function loadBitmap(file){
+  return createImageBitmap(file).catch(()=>new Promise((res,rej)=>{
+    const img=new Image();const url=URL.createObjectURL(file);
+    img.onload=()=>{URL.revokeObjectURL(url);res(img);};
+    img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("ছবি পড়া যায়নি"));};
+    img.src=url;
+  }));
+}
+function canvasToBlob(canvas,type,q){
+  return new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error("এনকোড ব্যর্থ")),type,q));
+}
+function makeCanvas(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;return c;}
+
+function eraseSparkle(canvas){
+  const w=canvas.width,h=canvas.height;
+  const size=Math.max(24,Math.round(Math.min(w,h)*0.10));
+  const margin=Math.round(Math.min(w,h)*0.015);
+  const x0=w-size-margin,y0=h-size-margin;
+  if(x0-size<0||y0<0)return;
+  const ctx=canvas.getContext("2d");
+  const patch=makeCanvas(size,size);const pctx=patch.getContext("2d");
+  pctx.translate(size,0);pctx.scale(-1,1);
+  pctx.drawImage(canvas,x0-size,y0,size,size,0,0,size,size);
+  // feathered paste: draw patch with a soft alpha mask on top/left edges
+  const masked=makeCanvas(size,size);const mctx=masked.getContext("2d");
+  mctx.drawImage(patch,0,0);
+  mctx.globalCompositeOperation="destination-in";
+  const feather=Math.max(4,Math.round(size*0.18));
+  const grad=mctx.createLinearGradient(0,0,feather,0);
+  grad.addColorStop(0,"rgba(0,0,0,0)");grad.addColorStop(1,"rgba(0,0,0,1)");
+  mctx.fillStyle=grad;mctx.fillRect(0,0,feather,size);
+  const grad2=mctx.createLinearGradient(0,0,0,feather);
+  grad2.addColorStop(0,"rgba(0,0,0,0)");grad2.addColorStop(1,"rgba(0,0,0,1)");
+  mctx.fillStyle=grad2;mctx.fillRect(0,0,size,feather);
+  ctx.drawImage(masked,x0,y0);
+}
+
+async function processOne(item,opts,onProgress){
+  const file=item.file;
+  const buf=new Uint8Array(await file.arrayBuffer());
+  const beforeMarkers=scanMarkersBytes(buf);
+  const structure=file.type==="image/png"?pngChunks(buf):(file.type==="image/jpeg"?jpegSegments(buf):[]);
+  const bmp=await loadBitmap(file);
+  const w=bmp.width,h=bmp.height;
+  let canvas=makeCanvas(w,h);
+  let ctx=canvas.getContext("2d",{willReadFrequently:true});
+  ctx.drawImage(bmp,0,0);
+  const origData=ctx.getImageData(0,0,w,h).data.slice();
+
+  if(opts.sparkle)eraseSparkle(canvas);
+
+  if(opts.mode==="light"||opts.mode==="deep"){
+    const small=makeCanvas(Math.max(1,Math.round(w*0.99)),Math.max(1,Math.round(h*0.99)));
+    small.getContext("2d").drawImage(canvas,0,0,small.width,small.height);
+    ctx.clearRect(0,0,w,h);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+    ctx.drawImage(small,0,0,w,h);
+    const jpgBlob=await canvasToBlob(canvas,"image/jpeg",0.92);
+    const bmp2=await loadBitmap(jpgBlob);
+    ctx.clearRect(0,0,w,h);ctx.drawImage(bmp2,0,0,w,h);
+  }
+  if(opts.mode==="deep"){
+    const imgData=ctx.getImageData(0,0,w,h);
+    await disruptPixels(imgData.data,w,h,opts.strength,42,onProgress);
+    ctx.putImageData(imgData,0,0);
+  }
+  const outType=opts.format;
+  let blob=await canvasToBlob(canvas,outType,opts.quality);
+  const actualType=blob.type||outType;
+  const outBuf=new Uint8Array(await blob.arrayBuffer());
+  const afterMarkers=scanMarkersBytes(outBuf);
+  const finalData=ctx.getImageData(0,0,w,h).data;
+  const psnr=psnrData(origData,finalData);
+  const ext=actualType==="image/png"?"png":(actualType==="image/webp"?"webp":"jpg");
+  const base=file.name.replace(/\.[^.]+$/,"");
+  return {name:base+"-cleaned."+ext,blob,url:URL.createObjectURL(blob),
+    beforeUrl:item.url,beforeMarkers,afterMarkers,structure,
+    sizeBefore:file.size,sizeAfter:blob.size,psnr,w,h,mode:opts.mode};
+}
+
+function markerPills(list,emptyOk){
+  if(!list.length)return '<span class="pill ok">কোনো মার্কার পাওয়া যায়নি</span>';
+  return list.map(m=>'<span class="pill bad">'+m+"</span>").join("");
+}
+
+function renderResult(r){
+  const div=document.createElement("div");div.className="result";
+  const psnrTxt=r.psnr===Infinity?"অপরিবর্তিত (∞)":r.psnr.toFixed(2)+" dB";
+  div.innerHTML=
+    "<h3></h3>"+
+    '<div class="compare"><img alt="আগে"><div class="after"><img alt="পরে"></div>'+
+    '<span class="lbl l">আগে</span><span class="lbl r">পরে</span>'+
+    '<input type="range" min="0" max="100" value="50" aria-label="আগে-পরে তুলনা"></div>'+
+    '<table class="stats">'+
+    "<tr><td>মোড</td><td>"+r.mode+" • "+r.w+"×"+r.h+"</td></tr>"+
+    "<tr><td>আগে মার্কার</td><td>"+markerPills(r.beforeMarkers)+"</td></tr>"+
+    "<tr><td>পরে মার্কার</td><td>"+markerPills(r.afterMarkers,true)+"</td></tr>"+
+    (r.structure.length?"<tr><td>ফাইল কাঠামো (আগে)</td><td>"+r.structure.join(", ")+"</td></tr>":"")+
+    "<tr><td>সাইজ</td><td>"+fmtBytes(r.sizeBefore)+" → "+fmtBytes(r.sizeAfter)+"</td></tr>"+
+    "<tr><td>Quality (PSNR)</td><td>"+psnrTxt+"</td></tr>"+
+    "</table>"+
+    '<div class="btns"><button class="primary dl">ডাউনলোড</button></div>'+
+    '<p style="color:var(--muted);font-size:12.5px;margin:10px 0 0">মার্কার-স্ক্যান শুধু metadata দেখে। অদৃশ্য SynthID আছে কিনা এখান থেকে বোঝা যায় না — অফিসিয়াল detector-এ যাচাই করুন।</p>';
+  div.querySelector("h3").textContent=r.name;
+  const imgs=div.querySelectorAll(".compare img");
+  imgs[0].src=r.beforeUrl;imgs[1].src=r.url;
+  const after=div.querySelector(".after");
+  const setClip=v=>{after.style.clipPath="inset(0 0 0 "+v+"%)";};
+  setClip(50);
+  div.querySelector("input[type=range]").addEventListener("input",e=>setClip(e.target.value));
+  div.querySelector(".dl").addEventListener("click",()=>{
+    const a=document.createElement("a");a.href=r.url;a.download=r.name;a.click();
+  });
+  $("results").appendChild(div);
+}
+
+$("run").addEventListener("click",async()=>{
+  if(!queue.length)return;
+  $("run").disabled=true;$("downloadAll").disabled=true;
+  $("results").innerHTML="";results=[];
+  $("resultsCard").hidden=false;
+  const opts={mode,format:$("format").value,quality:$("quality").value/100,
+    strength:parseInt($("strength").value,10),sparkle:$("sparkle").checked};
+  let done=0;
+  for(const item of queue){
+    $("status").textContent="প্রসেস হচ্ছে: "+item.file.name+" ("+(done+1)+"/"+queue.length+")";
+    try{
+      const r=await processOne(item,opts,p=>{
+        $("status").textContent="প্রসেস হচ্ছে: "+item.file.name+" — Deep "+Math.round(p*100)+"%";
+      });
+      results.push(r);renderResult(r);
+    }catch(err){
+      const div=document.createElement("div");div.className="result";
+      div.innerHTML="<h3></h3><div class='err'></div>";
+      div.querySelector("h3").textContent=item.file.name;
+      div.querySelector(".err").textContent="ব্যর্থ: "+(err.message||err);
+      $("results").appendChild(div);
+    }
+    done++;
+  }
+  $("status").textContent="শেষ — "+results.length+"/"+queue.length+"টি ছবি তৈরি।";
+  $("run").disabled=false;
+  $("downloadAll").disabled=results.length===0;
+});
+
+$("downloadAll").addEventListener("click",async()=>{
+  for(const r of results){
+    const a=document.createElement("a");a.href=r.url;a.download=r.name;a.click();
+    await new Promise(res=>setTimeout(res,350));
+  }
+});
+</script>
+</body>
+</html>
